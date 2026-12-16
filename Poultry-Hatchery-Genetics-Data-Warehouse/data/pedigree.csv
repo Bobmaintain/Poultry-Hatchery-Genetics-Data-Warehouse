@@ -1,0 +1,3 @@
+bird_id,parent_bird_id,relationship
+A003,A002,SIRE
+A003,A001,DAM

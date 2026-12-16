@@ -1,0 +1,5 @@
+egg_record_id,flock_id,collection_date,eggs_collected,cracked_eggs
+1,101,2026-04-01,8200,90
+2,101,2026-04-02,8350,85
+3,102,2026-04-01,7900,100
+4,103,2026-04-01,8100,75

@@ -1,12 +1,14 @@
 """Core ETL, validation and reporting for the poultry data warehouse."""
+import csv 
+import sqlite3
 from __future__ import annotations
-import csv, sqlite3
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
 SCHEMA = ROOT / "sql" / "schema.sql"
 ALIASES = {"ROSS 308,": "Ross 308", "ROSS308": "Ross 308", "COBB500": "Cobb 500"}
+
 TABLE_FILES = {
  "dim_breed": ("breeds.csv", ["breed_id","genetic_line","species"]),
  "dim_barn": ("barns.csv", ["barn_id","barn_code","capacity","location"]),
@@ -18,8 +20,9 @@ TABLE_FILES = {
  "fact_incubation_batch": ("incubation_batches.csv", ["batch_id","batch_code","breed_id","set_date","eggs_set","fertile_eggs","chicks_hatched"]),
  "fact_environmental_telemetry": ("environmental_telemetry.csv", ["telemetry_id","barn_id","recorded_at","temperature_c","humidity_pct"]),
 }
+
 REPORTS = {
- "genetic_performance": """WITH flock_mortality AS (
+"genetic_performance": """WITH flock_mortality AS (
  SELECT f.flock_id, f.breed_id, f.initial_birds, COALESCE(SUM(p.mortality_count),0) AS mortality_count
  FROM dim_flock f LEFT JOIN fact_production_observation p ON p.flock_id=f.flock_id
  GROUP BY f.flock_id)
@@ -58,62 +61,84 @@ REPORTS = {
 }
 
 def connect(db_path=ROOT/"poultry_genetics_dw.db"):
-    conn=sqlite3.connect(str(db_path)); conn.row_factory=sqlite3.Row
+    conn = sqlite3.connect(str(db_path)); 
+    conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
 
 def initialize(db_path=ROOT/"poultry_genetics_dw.db"):
-    with connect(db_path) as c: c.executescript(SCHEMA.read_text(encoding="utf-8"))
+    with connect(db_path) as c: 
+        c.executescript(SCHEMA.read_text(encoding="utf-8"))
 
 def _normalize(table,row):
-    row={k:(v.strip() if isinstance(v,str) else v) for k,v in row.items()}
-    if table=="dim_breed":
-        key=row["genetic_line"].upper().replace(" ","")
+    row = {k:(v.strip() if isinstance(v, str) else v) for k, v in row.items()}
+    
+    if table == "dim_breed":
+        key = row["genetic_line"].upper().replace(" ","")
         row["genetic_line"]=ALIASES.get(key,row["genetic_line"])
-    if table=="dim_barn": row["barn_code"]=" ".join(row["barn_code"].split())
+        
+    if table == "dim_barn": 
+        row["barn_code"]=" ".join(row["barn_code"].split())
     return row
 
 def load_data(db_path=ROOT/"poultry_genetics_dw.db"):
     initialize(db_path)
+    
     with connect(db_path) as c:
-        for table,(filename,columns) in TABLE_FILES.items():
-            rows=[]
-            with (DATA/filename).open(newline="",encoding="utf-8") as f:
+        for table, (filename, columns) in TABLE_FILES.items():
+            rows = []
+            
+            with (DATA/filename).open(newline="", encoding="utf-8") as f:
                 for raw in csv.DictReader(f):
-                    row=_normalize(table,raw)
-                    vals=[]
+                    row=_normalize(table, raw)
+                    
+                    vals = []
                     for col in columns:
-                        value=row[col]
-                        if col in {"breed_id","barn_id","flock_id","capacity","initial_birds","age_days","mortality_count","eggs_collected","cracked_eggs","eggs_set","fertile_eggs","chicks_hatched","observation_id","egg_record_id","batch_id","telemetry_id"}: value=int(value)
-                        elif col in {"cumulative_feed_kg","live_biomass_kg","temperature_c","humidity_pct"}: value=float(value)
+                        value = row[col]
+                        if col in {"breed_id", "barn_id", "flock_id", "capacity", "initial_birds", "age_days", "mortality_count", "eggs_collected", "cracked_eggs", "eggs_set", "fertile_eggs", "chicks_hatched", "observation_id", "egg_record_id", "batch_id", "telemetry_id"}: value = int(value)
+                        elif col in {"cumulative_feed_kg", "live_biomass_kg", "temperature_c", "humidity_pct"}: value = float(value)
                         vals.append(value)
                     rows.append(tuple(vals))
-            placeholders=",".join("?" for _ in columns)
-            c.executemany(f"INSERT OR REPLACE INTO {table} ({','.join(columns)}) VALUES ({placeholders})",rows)
+                    
+            placeholders = ",".join("?" for _ in columns)
+            
+            c.executemany(f"INSERT OR REPLACE INTO {table} ({','.join(columns)}) VALUES ({placeholders})", rows)
 
 def validate(db_path=ROOT/"poultry_genetics_dw.db"):
     with connect(db_path) as c:
-        violations=c.execute("PRAGMA foreign_key_check").fetchall()
-        integrity=c.execute("PRAGMA integrity_check").fetchone()[0]
-        if violations: raise ValueError(f"Foreign-key violations: {violations}")
-        if integrity!="ok": raise ValueError(f"Database integrity: {integrity}")
-        checks={t:c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in TABLE_FILES}
+        violations = c.execute("PRAGMA foreign_key_check").fetchall()
+        integrity = c.execute("PRAGMA integrity_check").fetchone()[0]
+        
+        if violations: 
+            raise ValueError(f"Foreign-key violations: {violations}")
+        
+        if integrity!="ok": 
+            raise ValueError(f"Database integrity: {integrity}")
+        
+        checks = {t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in TABLE_FILES}
         # Pedigree references must not cross-link a bird as its own parent (also constrained in schema).
-        cycle=c.execute("SELECT COUNT(*) FROM bridge_pedigree WHERE bird_id=parent_bird_id").fetchone()[0]
-        if cycle: raise ValueError("Self-parent pedigree relationship found")
-        return {"integrity":integrity,"rows":checks}
+        cycle = c.execute("SELECT COUNT(*) FROM bridge_pedigree WHERE bird_id=parent_bird_id").fetchone()[0]
+        
+        if cycle: 
+            raise ValueError("Self-parent pedigree relationship found")
+        return {"integrity":integrity, "rows":checks}
 
 def report(db_path=ROOT/"poultry_genetics_dw.db"):
     with connect(db_path) as c:
-        result={name:[dict(r) for r in c.execute(sql)] for name,sql in REPORTS.items()}
+        result = {name: [dict(r) for r in c.execute(sql)] for name, sql in REPORTS.items()}
     return result
 
 def export_reports(db_path=ROOT/"poultry_genetics_dw.db", output_dir=ROOT/"output"):
-    output_dir=Path(output_dir); output_dir.mkdir(parents=True,exist_ok=True)
-    results=report(db_path)
-    for name,rows in results.items():
-        path=output_dir/f"{name}.csv"
-        headers=list(rows[0]) if rows else []
-        with path.open("w",newline="",encoding="utf-8") as f:
-            w=csv.DictWriter(f,fieldnames=headers); w.writeheader(); w.writerows(rows)
+    output_dir = Path(output_dir) 
+    output_dir.mkdir(parents=True, exist_ok=True)
+    
+    results = report(db_path)
+    for name, rows in results.items():
+        path = output_dir/f"{name}.csv"
+        headers = list(rows[0]) if rows else []
+        
+        with path.open("w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=headers) 
+            w.writeheader() 
+            w.writerows(rows)
     return results

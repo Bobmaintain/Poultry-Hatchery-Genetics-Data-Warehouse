@@ -28,6 +28,7 @@ REPORTS = {
  ROUND(100.0*SUM(m.mortality_count)/SUM(m.initial_birds),2) AS mortality_pct_of_placement
  FROM flock_mortality m JOIN dim_breed b ON b.breed_id=m.breed_id
  GROUP BY b.breed_id ORDER BY b.genetic_line""",
+ 
  "production_fcr": """WITH intervals AS (
  SELECT f.flock_code,b.genetic_line,p.observation_date,p.age_days,p.cumulative_feed_kg,p.live_biomass_kg,
  LAG(p.cumulative_feed_kg) OVER(PARTITION BY p.flock_id ORDER BY p.observation_date) AS prior_feed,
@@ -37,16 +38,19 @@ REPORTS = {
  SELECT flock_code,genetic_line,observation_date,age_days,
  ROUND((cumulative_feed_kg-COALESCE(prior_feed,0))/NULLIF(live_biomass_kg-COALESCE(prior_biomass,0),0),3) AS interval_fcr
  FROM intervals ORDER BY flock_code,observation_date""",
+ 
  "hatchery_performance": """SELECT i.batch_code,b.genetic_line,i.eggs_set,i.fertile_eggs,i.chicks_hatched,
  ROUND(100.0*i.fertile_eggs/NULLIF(i.eggs_set,0),2) AS fertility_pct,
  ROUND(100.0*i.chicks_hatched/NULLIF(i.eggs_set,0),2) AS hatchability_of_eggs_set_pct,
  ROUND(100.0*i.chicks_hatched/NULLIF(i.fertile_eggs,0),2) AS hatch_of_fertile_pct
  FROM fact_incubation_batch i JOIN dim_breed b ON b.breed_id=i.breed_id ORDER BY i.batch_code""",
+ 
  "egg_summary": """SELECT f.flock_code,b.genetic_line,SUM(e.eggs_collected) AS eggs_collected,
  SUM(e.cracked_eggs) AS cracked_eggs,
  ROUND(100.0*(SUM(e.eggs_collected)-SUM(e.cracked_eggs))/NULLIF(SUM(e.eggs_collected),0),2) AS saleable_pct
  FROM fact_egg_production e JOIN dim_flock f ON f.flock_id=e.flock_id
  JOIN dim_breed b ON b.breed_id=f.breed_id GROUP BY f.flock_id ORDER BY f.flock_code""",
+ 
  "environment_summary": """SELECT b.barn_code,ROUND(AVG(t.temperature_c),2) AS avg_temperature_c,
  ROUND(AVG(t.humidity_pct),2) AS avg_humidity_pct,COUNT(*) AS readings
  FROM fact_environmental_telemetry t JOIN dim_barn b ON b.barn_id=t.barn_id
